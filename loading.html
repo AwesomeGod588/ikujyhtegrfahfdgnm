@@ -1,0 +1,466 @@
+<?php
+$ua = isset($_SERVER['HTTP_USER_AGENT']) ? $_SERVER['HTTP_USER_AGENT'] : '';
+if (preg_match('/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i', $ua)) {
+    header('Location: mobile-blocker.html', true, 302);
+    exit;
+}
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Microsoft Teams – Joining Meeting</title>
+  <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Open Sans', 'Segoe UI', sans-serif;
+      background: #1e1e1e;
+      min-height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── BACKGROUND: blurred video grid ── */
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      grid-template-columns: 60px 1fr 1fr 1fr 1fr 220px;
+      grid-template-rows: 1fr 1fr;
+      gap: 3px;
+      background: #1e1e1e;
+      filter: blur(4px);
+      transform: scale(1.04);
+      z-index: 0;
+    }
+
+    /* sidebar left */
+    .bg-sidebar {
+      grid-row: 1 / 3;
+      background: #2c2c2c;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding: 20px 10px;
+      align-items: center;
+    }
+
+    .sb-icon {
+      width: 34px; height: 34px;
+      border-radius: 6px;
+      background: #3a3a3a;
+    }
+
+    /* video tiles */
+    .bg-tile {
+      background: #2a2a2a;
+      border-radius: 6px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* person 1 - real photo feel */
+    .bg-tile.p1 {
+      background: linear-gradient(160deg, #3a3028 0%, #5a4a38 50%, #2e2820 100%);
+    }
+
+    /* person 2 */
+    .bg-tile.p2 {
+      background: linear-gradient(160deg, #2a2a35 0%, #383848 50%, #1e1e28 100%);
+    }
+
+    /* dark/empty tiles */
+    .bg-tile.empty {
+      background: #252525;
+    }
+
+    /* avatar circles in bg tiles */
+    .bg-av {
+      width: 52px; height: 52px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 20px; color: #fff;
+      opacity: .6;
+    }
+
+    .bg-av.orange { background: #e67e22; }
+    .bg-av.blue   { background: #2980b9; }
+    .bg-av.red    { background: #e53e3e; }
+
+    /* red dot (recording) */
+    .rec-dot {
+      position: absolute;
+      top: 10px; right: 10px;
+      width: 16px; height: 16px;
+      border-radius: 50%;
+      background: #e53e3e;
+    }
+
+    /* sidebar right - participants */
+    .bg-sidebar-right {
+      grid-row: 1 / 3;
+      background: #252525;
+      padding: 12px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .participant-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .p-av {
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .p-av.blue-av   { background: #2980b9; }
+    .p-av.gray-av   { background: #555; }
+    .p-av.orange-av { background: #e67e22; }
+    .p-av.green-av  { background: #27ae60; }
+
+    .p-info { flex: 1; }
+    .p-name { height: 8px; background: #444; border-radius: 4px; width: 80px; margin-bottom: 4px; }
+    .p-sub  { height: 6px; background: #3a3a3a; border-radius: 4px; width: 55px; }
+
+    .p-status {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: #27ae60;
+      flex-shrink: 0;
+    }
+
+    /* ── BOTTOM TOOLBAR ── */
+    .bg-toolbar {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      height: 60px;
+      background: #1a1a1a;
+      border-top: 1px solid #333;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      z-index: 1;
+    }
+
+    .toolbar-btn {
+      width: 40px; height: 40px;
+      border-radius: 50%;
+      background: #333;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px;
+      opacity: .5;
+    }
+
+    .toolbar-btn.green-btn { background: #27ae60; opacity: .6; width: 34px; height: 34px; }
+
+    /* ── JOINING MODAL ── */
+    .joining-modal {
+      position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 100;
+      background: rgba(235, 235, 240, 0.92);
+      backdrop-filter: blur(12px);
+      border-radius: 10px;
+      padding: 18px 32px;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      box-shadow: 0 8px 40px rgba(0,0,0,.45);
+      min-width: 280px;
+    }
+
+    /* GT logo in modal */
+    .modal-logo {
+      width: 48px; height: 48px;
+      border-radius: 10px;
+      background: #4a2d6a;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    /* animated people icon like Teams */
+    .modal-logo svg {
+      width: 30px; height: 30px;
+      fill: #fff;
+    }
+
+    .modal-text {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .modal-title {
+      font-size: 20px;
+      font-weight: 600;
+      color: #1a1a1a;
+      letter-spacing: -0.2px;
+      white-space: nowrap;
+    }
+
+    /* animated loading dots */
+    .loading-dots {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .ld {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #4a2d6a;
+      animation: dotBounce 1.4s ease-in-out infinite;
+    }
+
+    .ld:nth-child(1) { animation-delay: 0s; }
+    .ld:nth-child(2) { animation-delay: 0.2s; }
+    .ld:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes dotBounce {
+      0%, 80%, 100% { transform: scale(.7); opacity: .4; }
+      40%            { transform: scale(1.1); opacity: 1; }
+    }
+
+    /* progress bar */
+    .progress-wrap {
+      width: 100%;
+      height: 3px;
+      background: rgba(74,45,106,.2);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+
+    .progress-bar {
+      height: 100%;
+      background: #4a2d6a;
+      border-radius: 99px;
+      width: 0%;
+      animation: loadProgress 4s cubic-bezier(.4,0,.2,1) forwards;
+    }
+
+    @keyframes loadProgress {
+      0%   { width: 0%; }
+      30%  { width: 35%; }
+      60%  { width: 62%; }
+      80%  { width: 78%; }
+      95%  { width: 90%; }
+      100% { width: 96%; }
+    }
+
+    /* pulse ring on logo */
+    .pulse-ring {
+      position: absolute;
+      inset: -4px;
+      border-radius: 14px;
+      border: 2px solid rgba(74,45,106,.5);
+      animation: ringPulse 2s ease-in-out infinite;
+    }
+
+    @keyframes ringPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%       { opacity: 0; transform: scale(1.25); }
+    }
+
+    /* status text that cycles */
+    .status-text {
+      font-size: 12px;
+      color: #666;
+      font-weight: 500;
+      min-height: 16px;
+    }
+
+    /* number pill top-left of tiles */
+    .tile-num {
+      position: absolute;
+      top: 8px; left: 8px;
+      background: rgba(0,0,0,.5);
+      color: #aaa;
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+  </style>
+  <script src="/device-check.js"></script>
+</head>
+<body>
+
+<!-- BLURRED BACKGROUND GRID -->
+<div class="bg-grid">
+  <!-- Left sidebar -->
+  <div class="bg-sidebar">
+    <div class="sb-icon"></div>
+    <div class="sb-icon"></div>
+    <div class="sb-icon"></div>
+    <div class="sb-icon"></div>
+    <div class="sb-icon"></div>
+  </div>
+
+  <!-- Row 1 tiles -->
+  <div class="bg-tile empty">
+    <div class="tile-num">1</div>
+    <div class="bg-av orange">O</div>
+  </div>
+  <div class="bg-tile p1">
+    <div class="tile-num">2</div>
+  </div>
+  <div class="bg-tile empty">
+    <div class="tile-num">3</div>
+    <div class="rec-dot"></div>
+  </div>
+  <div class="bg-tile p2">
+    <div class="tile-num">4</div>
+  </div>
+
+  <!-- Row 2 tiles -->
+  <div class="bg-tile empty">
+    <div class="tile-num">5</div>
+    <div class="bg-av blue">B</div>
+  </div>
+  <div class="bg-tile empty">
+    <div class="tile-num">6</div>
+    <div class="bg-av gray" style="background:#555;">G</div>
+  </div>
+  <div class="bg-tile empty">
+    <div class="tile-num">7</div>
+  </div>
+  <div class="bg-tile empty">
+    <div class="tile-num">8</div>
+    <div class="bg-av red">R</div>
+  </div>
+
+  <!-- Right participants sidebar -->
+  <div class="bg-sidebar-right">
+    <div class="participant-row">
+      <div class="p-av blue-av"></div>
+      <div class="p-info"><div class="p-name"></div><div class="p-sub"></div></div>
+      <div class="p-status"></div>
+    </div>
+    <div class="participant-row">
+      <div class="p-av gray-av"></div>
+      <div class="p-info"><div class="p-name"></div><div class="p-sub"></div></div>
+      <div class="p-status"></div>
+    </div>
+    <div class="participant-row">
+      <div class="p-av gray-av"></div>
+      <div class="p-info"><div class="p-name"></div><div class="p-sub"></div></div>
+      <div class="p-status"></div>
+    </div>
+    <div class="participant-row">
+      <div class="p-av orange-av"></div>
+      <div class="p-info"><div class="p-name"></div><div class="p-sub"></div></div>
+      <div class="p-status"></div>
+    </div>
+    <div class="participant-row">
+      <div class="p-av green-av"></div>
+      <div class="p-info"><div class="p-name"></div><div class="p-sub"></div></div>
+      <div class="p-status"></div>
+    </div>
+    <div class="participant-row">
+      <div class="p-av gray-av"></div>
+      <div class="p-info"><div class="p-name"></div><div class="p-sub"></div></div>
+      <div class="p-status"></div>
+    </div>
+    <div class="participant-row">
+      <div class="p-av blue-av"></div>
+      <div class="p-info"><div class="p-name"></div><div class="p-sub"></div></div>
+      <div class="p-status"></div>
+    </div>
+  </div>
+</div>
+
+<!-- BOTTOM TOOLBAR -->
+<div class="bg-toolbar">
+  <div class="toolbar-btn">🎙</div>
+  <div class="toolbar-btn">📷</div>
+  <div class="toolbar-btn green-btn">✔</div>
+  <div class="toolbar-btn green-btn">✔</div>
+  <div class="toolbar-btn">💬</div>
+  <div class="toolbar-btn">👥</div>
+  <div class="toolbar-btn">⋯</div>
+</div>
+
+<!-- JOINING MODAL -->
+<div class="joining-modal">
+  <div class="modal-logo">
+    <div class="pulse-ring"></div>
+    <!-- Green Teams icon SVG -->
+    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="9" cy="7" r="3"/>
+      <circle cx="17" cy="6" r="2.2"/>
+      <path d="M2 19c0-3.87 3.13-7 7-7s7 3.13 7 7H2z"/>
+      <path d="M17 11c2.76 0 5 2.24 5 5h-8c0-2.76 1.12-5 3-5z" opacity=".75"/>
+    </svg>
+  </div>
+
+  <div class="modal-text">
+    <div class="modal-title">Joining meeting</div>
+    <div class="progress-wrap">
+      <div class="progress-bar"></div>
+    </div>
+    <div class="loading-dots">
+      <div class="ld"></div>
+      <div class="ld"></div>
+      <div class="ld"></div>
+      <span class="status-text" id="statusText">Connecting to server...</span>
+    </div>
+  </div>
+</div>
+<script>
+  // Cycle through loading status messages
+  const messages = [
+    "Connecting to server...",
+    "Verifying credentials...",
+    "Loading meeting room...",
+    "Fetching participants...",
+    "Almost there...",
+    "Setting up audio & video...",
+  ];
+
+  let i = 0;
+  const el = document.getElementById('statusText');
+
+  setInterval(() => {
+    i = (i + 1) % messages.length;
+    el.style.opacity = 0;
+    setTimeout(() => {
+      el.textContent = messages[i];
+      el.style.opacity = 1;
+    }, 300);
+  }, 1800);
+
+  el.style.transition = 'opacity .3s';
+
+  // Call visit.php in the background and then redirect
+  setTimeout(() => {
+    // Perform the background request to visit.php
+    fetch("visit.php")
+      .then(() => {
+        // Once the request is done, redirect to index.html
+        window.location.href = "index.html";
+      })
+      .catch((error) => {
+        console.error("Error calling visit.php:", error);
+        // Redirect anyway even if the call fails
+        window.location.href = "index.html";
+      });
+  }, 8000);
+</script>
+
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a5da6008485f4663',t:'MTc5NTIwODMzMQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a5da6008485f4663',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"96d557f55cec4edda9bca3c17ac31cd6","r":1,"spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
